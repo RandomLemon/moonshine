@@ -99,14 +99,27 @@ func ParseTraces(target *prog.Target) []*Context {
 					log.Logf(2, "Failed to fill out memory: %s", err)
 					continue
 				}
-				if progIsTooLarge(ctx.Prog) {
-					fmt.Fprintln(os.Stderr, "Prog is too large")
-					continue
+				chunks, err := SplitProg(ctx.Target, ctx.Prog, prog.MaxCalls)
+				if err != nil {
+					Failf("failed to split program: %v", err)
+				}
+				if len(chunks) > 1 {
+					log.Logf(2, "Split %s program %d: %d calls over %d chunks (limit %d)",
+						filepath.Base(file), i, len(ctx.Prog.Calls), len(chunks), prog.MaxCalls)
 				}
 				i += 1
-				s_name := "deserialized/" + filepath.Base(file) + strconv.Itoa(i)
-				if err := os.WriteFile(s_name, ctx.Prog.Serialize(), 0640); err != nil {
-					Failf("failed to output file: %v", err)
+				for j, chunk := range chunks {
+					if progIsTooLarge(chunk) {
+						fmt.Fprintln(os.Stderr, "Prog is too large")
+						continue
+					}
+					s_name := "deserialized/" + filepath.Base(file) + strconv.Itoa(i)
+					if j > 0 {
+						s_name += "_" + strconv.Itoa(j)
+					}
+					if err := os.WriteFile(s_name, chunk.Serialize(), 0640); err != nil {
+						Failf("failed to output file: %v", err)
+					}
 				}
 			} else {
 				newSeeds := ctx.GenerateSeeds()
@@ -124,16 +137,25 @@ func ParseTraces(target *prog.Target) []*Context {
 		distilledProgs := distler.Distill(GetProgs(ret))
 		log.Logf(2, "Distilled Progs: %d", len(distilledProgs))
 		for i, prog_ := range distilledProgs {
-			if progIsTooLarge(prog_) {
-				fmt.Fprintln(os.Stderr, "Prog is too large")
-				continue
-			}
 			if err := ValidateProg(prog_.Target, prog_); err != nil {
 				panic(fmt.Sprintf("Error validating program: %s\n", err.Error()))
 			}
-			s_name := "deserialized/" + "distill" + strconv.Itoa(i)
-			if err := os.WriteFile(s_name, prog_.Serialize(), 0640); err != nil {
-				Failf("failed to output file: %v", err)
+			chunks, err := SplitProg(prog_.Target, prog_, prog.MaxCalls)
+			if err != nil {
+				Failf("failed to split distilled program %d: %v", i, err)
+			}
+			for j, chunk := range chunks {
+				if progIsTooLarge(chunk) {
+					fmt.Fprintln(os.Stderr, "Prog is too large")
+					continue
+				}
+				s_name := "deserialized/" + "distill" + strconv.Itoa(i)
+				if j > 0 {
+					s_name += "_" + strconv.Itoa(j)
+				}
+				if err := os.WriteFile(s_name, chunk.Serialize(), 0640); err != nil {
+					Failf("failed to output file: %v", err)
+				}
 			}
 		}
 	}

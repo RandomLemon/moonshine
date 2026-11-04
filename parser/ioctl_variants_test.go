@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	cmdRMControl = uint64(3223340586) // 0xc020462a NV_ESC_RM_CONTROL
-	cmdRMFREE    = uint64(3222292009) // 0xc0104629 NV_ESC_RM_FREE
-	cmdUVMInit   = uint64(805306369)  // 0x30000001 UVM_INITIALIZE
-	cmdFIONBIO   = uint64(21537)      // 0x5421 FIONBIO, declared on plain `fd` only
+	cmdRMControl            = uint64(3223340586) // 0xc020462a NV_ESC_RM_CONTROL
+	cmdRMFREE               = uint64(3222292009) // 0xc0104629 NV_ESC_RM_FREE
+	cmdUVMInit              = uint64(805306369)  // 0x30000001 UVM_INITIALIZE
+	cmdUVMDestroyRangeGroup = uint64(24)         // UVM_DESTROY_RANGE_GROUP
+	cmdFIONBIO              = uint64(21537)      // 0x5421 FIONBIO, declared on plain `fd` only
 )
 
 func testTarget(t *testing.T) *prog.Target {
@@ -81,6 +82,7 @@ func TestIoctlVariantByValue(t *testing.T) {
 		{"fd_nvidiactl", cmdRMControl, "NV_ESC_RM_CONTROL"},
 		{"fd_nvidiactl", cmdUVMInit, ""},
 		{"fd_nvidia_uvm", cmdUVMInit, "UVM_INITIALIZE"},
+		{"fd_nvidia_uvm", cmdUVMDestroyRangeGroup, "UVM_DESTROY_RANGE_GROUP"},
 		{"fd_nvidia_dev", cmdRMFREE, "NV_ESC_RM_FREE_dev"},
 	}
 	for _, c := range spot {
@@ -103,6 +105,7 @@ func TestIoctlVariantByValue(t *testing.T) {
 		{"fd_nvidiactl", cmdRMControl, "ioctl$NV_ESC_RM_CONTROL"},
 		{"fd_nvidia_dev", cmdRMControl, "ioctl$NV_ESC_RM_CONTROL_dev"},
 		{"fd_nvidia_uvm", cmdUVMInit, "ioctl$UVM_INITIALIZE"},
+		{"fd_nvidia_uvm", cmdUVMDestroyRangeGroup, "ioctl$UVM_DESTROY_RANGE_GROUP"},
 		// A UVM command on the control device is not a variant: falling back to
 		// the generic ioctl is correct, and picking the uvm one would be wrong.
 		{"fd_nvidiactl", cmdUVMInit, "ioctl"},

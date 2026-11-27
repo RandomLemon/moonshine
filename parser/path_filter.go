@@ -25,12 +25,13 @@ import (
 func pathArgIndex(callName string) int {
 	switch callName {
 	case "open", "stat", "stat64", "lstat", "access", "unlink", "readlink",
-		"mkdir", "rmdir", "chdir", "chmod", "chown", "truncate", "execve":
+		"mkdir", "rmdir", "chdir", "chmod", "chown", "truncate", "execve",
+		"statfs", "statfs64", "statx", "mknod":
 		return 0
 	case "symlink":
 		return 1 // oldpath is arg0, newpath (the validated one) is arg1
 	case "openat", "newfstatat", "faccessat", "unlinkat", "mkdirat", "readlinkat",
-		"fchmodat", "fchownat", "utimensat":
+		"fchmodat", "fchownat", "utimensat", "mknodat":
 		return 1
 	}
 	return -1

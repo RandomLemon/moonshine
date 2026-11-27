@@ -86,10 +86,10 @@ func TestPathArgIndex(t *testing.T) {
 	cases := map[string]int{
 		"open": 0, "stat": 0, "lstat": 0, "access": 0, "unlink": 0, "readlink": 0,
 		"mkdir": 0, "rmdir": 0, "chdir": 0, "chmod": 0, "chown": 0, "truncate": 0,
-		"execve": 0,
+		"execve": 0, "statfs": 0, "statfs64": 0, "statx": 0, "mknod": 0,
 		"symlink": 1, // the validated path is newpath
 		"openat":  1, "newfstatat": 1, "faccessat": 1, "unlinkat": 1, "mkdirat": 1,
-		"readlinkat": 1, "fchmodat": 1, "fchownat": 1, "utimensat": 1,
+		"readlinkat": 1, "fchmodat": 1, "fchownat": 1, "utimensat": 1, "mknodat": 1,
 		"ioctl": -1, "write": -1, "dup": -1,
 	}
 	for call, want := range cases {

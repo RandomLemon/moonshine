@@ -521,6 +521,19 @@ func Parse_BufferType(syzType *prog.BufferType, dir prog.Dir, straceType strace_
 		bufVal = bArr
 	case *strace_types.StructType:
 		return GenDefaultArg(syzType, dir, ctx), nil
+	case *strace_types.ArrayType:
+		// strace prints a fixed-size int8 array (a UUID field is described
+		// as array[int8, 16], which the compiler turns into a buffer) as
+		// [0x10, 0x11, ...].  Bind the elements; any non-expression
+		// element means this array is not a byte array, so fall back to
+		// the default value instead of aborting the trace.
+		for _, elem := range a.Elems {
+			expr, ok := elem.(*strace_types.Expression)
+			if !ok {
+				return GenDefaultArg(syzType, dir, ctx), nil
+			}
+			bufVal = append(bufVal, byte(expr.Eval(ctx.Target)))
+		}
 	case *strace_types.Field:
 		return parseArgs(syzType, dir, a.Val, ctx)
 	default:

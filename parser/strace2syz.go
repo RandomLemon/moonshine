@@ -361,6 +361,12 @@ func Parse_UnionType(syzType *prog.UnionType, dir prog.Dir, straceType strace_ty
 		return ParseInnerCall(syzType, dir, strType, ctx), nil
 	default:
 		idx := IdentifyUnionType(ctx, syzType.TypeName)
+		if idx < 0 || idx >= len(syzType.Fields) {
+			// A sockaddr union can be absent (sendmsg/recvmsg with
+			// msg_name=NULL) or use a family the identifier does not know.
+			// Fall back to the first arm instead of indexing Fields[-1].
+			return GenDefaultArg(syzType, dir, ctx), nil
+		}
 		innerType := syzType.Fields[idx]
 		if innerArg, err := parseArgs(innerType.Type, innerType.Dir(dir), straceType, ctx); err == nil {
 			return strace_types.UnionArg(syzType, dir, innerArg, idx), nil

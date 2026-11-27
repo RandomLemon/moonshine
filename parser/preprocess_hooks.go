@@ -232,6 +232,13 @@ func ioctlVariantSuffixFor(ctx *Context, name string) string {
 	if suffix, ok := strace_types.Ioctl_map[name]; ok {
 		return suffix
 	}
+	// A typed sub-command variant shares its request value with the generic
+	// variant (NV_ESC_RM_CONTROL covers every NVOS54::cmd), so consult the
+	// nested cmd field first.  Unmodelled or absent nested cmds leave the
+	// ordinary name/value paths to decide.
+	if suffix := ioctlControlVariantSuffix(ctx); suffix != "" {
+		return "$" + suffix
+	}
 	byName := ""
 	if _, ok := ctx.Target.SyscallMap[ctx.CurrentStraceCall.CallName+"$"+name]; ok {
 		byName = "$" + name
@@ -329,6 +336,72 @@ func ioctlCmdValue(ctx *Context, cmd *strace_types.Expression) (value uint64, ok
 		}
 	}()
 	return cmd.Eval(ctx.Target), true
+}
+
+// ioctlControlVariantSuffix resolves the typed sub-command variant selected by
+// the nested struct field "cmd".  It is tried before the request-only table
+// because NV_ESC_RM_CONTROL is shared by every NVOS54 sub-command.
+func ioctlControlVariantSuffix(ctx *Context) string {
+	res := ioctlFdResource(ctx)
+	if res == nil {
+		return ""
+	}
+	req, ok := ctx.CurrentStraceCall.Args[1].(*strace_types.Expression)
+	if !ok {
+		return ""
+	}
+	reqValue, ok := ioctlCmdValue(ctx, req)
+	if !ok {
+		return ""
+	}
+	control, ok := ioctlControlCmd(ctx)
+	if !ok {
+		return ""
+	}
+	suffix := lookupIoctlControlVariant(res, reqValue, control)
+	if suffix == "" {
+		return ""
+	}
+	if _, ok := ctx.Target.SyscallMap["ioctl$"+suffix]; !ok {
+		return ""
+	}
+	return suffix
+}
+
+// ioctlControlCmd extracts the nested struct field named "cmd" from the ioctl
+// argument, unwrapping a directly printed struct, a Field holding one, or a
+// PointerType with a decoded referent.
+func ioctlControlCmd(ctx *Context) (uint64, bool) {
+	if len(ctx.CurrentStraceCall.Args) < 3 {
+		return 0, false
+	}
+	var arg strace_types.Type = ctx.CurrentStraceCall.Args[2]
+	for {
+		switch a := arg.(type) {
+		case *strace_types.Field:
+			arg = a.Val
+		case *strace_types.PointerType:
+			if a.Res == nil {
+				return 0, false
+			}
+			arg = a.Res
+		case *strace_types.StructType:
+			for _, elem := range a.Fields {
+				f, ok := elem.(*strace_types.Field)
+				if !ok || f.Key != "cmd" {
+					continue
+				}
+				expr, ok := f.Val.(*strace_types.Expression)
+				if !ok {
+					return 0, false
+				}
+				return expr.Eval(ctx.Target), true
+			}
+			return 0, false
+		default:
+			return 0, false
+		}
+	}
 }
 
 func Preprocess_Fcntl(ctx *Context) {

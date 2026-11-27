@@ -18,9 +18,24 @@ type ioctlVariantKey struct {
 	cmd    uint64
 }
 
+// ioctlControlKey identifies a typed variant nested behind a generic ioctl
+// request, e.g. NV_ESC_RM_CONTROL + NVOS54.cmd.  The request value alone maps
+// every sub-command to the same generic variant, so the nested cmd value is the
+// only discriminator.
+type ioctlControlKey struct {
+	fdType  string
+	request uint64
+	control uint64
+}
+
 // ioctlVariants maps (fd resource, command value) to the ioctl$<suffix> variant
 // name suffix. Built once by BuildIoctlVariants before traces are parsed.
 var ioctlVariants map[ioctlVariantKey]string
+
+// ioctlControlVariants maps (fd resource, ioctl request, nested cmd field) to
+// the ioctl$<suffix> variant. It is what separates the typed NV_ESC_RM_CONTROL
+// sub-command variants from the generic one, which share the request value.
+var ioctlControlVariants map[ioctlControlKey]string
 
 // BuildIoctlVariants records the (fd resource, command value) pair of every
 // ioctl$* variant. strace prints ioctl commands as _IOC(...) macros, which
@@ -33,6 +48,7 @@ var ioctlVariants map[ioctlVariantKey]string
 // identical (resource, cmd) pairs, and overwriting would pick arbitrarily).
 func BuildIoctlVariants(target *prog.Target) {
 	m := make(map[ioctlVariantKey]string)
+	cm := make(map[ioctlControlKey]string)
 	for _, call := range target.Syscalls {
 		if call.CallName != "ioctl" || !strings.Contains(call.Name, "$") {
 			continue
@@ -48,16 +64,51 @@ func BuildIoctlVariants(target *prog.Target) {
 			if _, exists := m[key]; !exists {
 				m[key] = suffix
 			}
+			addControlVariant(cm, call, res.TypeName, a.Val, suffix)
 		case *prog.FlagsType:
 			for _, v := range a.Vals {
 				key := ioctlVariantKey{res.TypeName, v}
 				if _, exists := m[key]; !exists {
 					m[key] = suffix
 				}
+				addControlVariant(cm, call, res.TypeName, v, suffix)
 			}
 		}
 	}
 	ioctlVariants = m
+	ioctlControlVariants = cm
+}
+
+// addControlVariant records a variant whose real discriminator is a struct
+// field (currently NVOS54::cmd). Generic variants such as nvos54 carry an
+// IntType cmd and are therefore not registered.
+func addControlVariant(m map[ioctlControlKey]string, call *prog.Syscall,
+	fdType string, request uint64, suffix string) {
+	if len(call.Args) < 3 {
+		return
+	}
+	ptr, ok := call.Args[2].Type.(*prog.PtrType)
+	if !ok {
+		return
+	}
+	str, ok := ptr.Elem.(*prog.StructType)
+	if !ok {
+		return
+	}
+	for _, f := range str.Fields {
+		if f.Name != "cmd" {
+			continue
+		}
+		cmd, ok := f.Type.(*prog.ConstType)
+		if !ok {
+			return
+		}
+		key := ioctlControlKey{fdType: fdType, request: request, control: cmd.Val}
+		if _, exists := m[key]; !exists {
+			m[key] = suffix
+		}
+		return
+	}
 }
 
 // lookupIoctlVariant returns the variant suffix registered for cmd on res, or
@@ -74,6 +125,21 @@ func lookupIoctlVariant(res *prog.ResourceType, cmd uint64) string {
 	}
 	for i := len(res.Desc.Kind) - 1; i >= 0; i-- {
 		if suffix, ok := ioctlVariants[ioctlVariantKey{res.Desc.Kind[i], cmd}]; ok {
+			return suffix
+		}
+	}
+	return ""
+}
+
+// lookupIoctlControlVariant returns the typed variant registered for a
+// request + nested cmd pair, walking the same resource Kind chain.
+func lookupIoctlControlVariant(res *prog.ResourceType, request, control uint64) string {
+	if ioctlControlVariants == nil {
+		return ""
+	}
+	for i := len(res.Desc.Kind) - 1; i >= 0; i-- {
+		key := ioctlControlKey{fdType: res.Desc.Kind[i], request: request, control: control}
+		if suffix, ok := ioctlControlVariants[key]; ok {
 			return suffix
 		}
 	}

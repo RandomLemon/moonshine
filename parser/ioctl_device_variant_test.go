@@ -87,10 +87,13 @@ func TestNamedIoctlWithoutFdBindingKeepsName(t *testing.T) {
 // TestNamedIoctlUnknownConstantFallsBackToName: a name strace printed but the
 // target has no constant for must not abort the trace while the device table is
 // consulted. The name is unmodelled, so the plain ioctl is the only answer.
+// NV_ESC_ATTACH_GPUS_TO_FD is deliberately still unmodelled: its argument is a
+// variable-length NvU32[] whose size is encoded in the request, so it cannot be
+// represented by one const-command ioctl variant.
 func TestNamedIoctlUnknownConstantFallsBackToName(t *testing.T) {
 	target := testTarget(t)
 	BuildIoctlVariants(target)
-	ctx := newNamedIoctlCtx(t, target, "fd_nvidia_dev", "NV_ESC_QUERY_DEVICE_INTR")
+	ctx := newNamedIoctlCtx(t, target, "fd_nvidia_dev", "NV_ESC_ATTACH_GPUS_TO_FD")
 	if got, want := ctx.CurrentStraceCall.CallName, "ioctl"; got != want {
 		t.Fatalf("selected %q, want %q", got, want)
 	}

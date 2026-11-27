@@ -59,6 +59,9 @@ type Context struct {
 	Target            *prog.Target
 	CallToCover       map[*prog.Call][]uint64
 	DependsOn         map[*prog.Call]map[*prog.Call]int
+	// ExplicitDir is true when the field carries its own direction attribute
+	// rather than inheriting inout from the enclosing pointer (see trace2syz).
+	ExplicitDir bool
 	// Builder replaces the removed (*prog.Target).AssignSizesCall. Its Append
 	// runs assignSizesCall + neutralize on a call; we use it purely for those
 	// side effects while keeping ctx.Prog as the program under construction
@@ -335,6 +338,7 @@ func evalFields(syzFields []prog.Field, dir prog.Dir, straceFields []strace_type
 		if prog.IsPad(syzFields[i].Type) {
 			args = append(args, syzFields[i].DefaultArg(fldDir))
 		} else {
+			ctx.ExplicitDir = fldDir != dir
 			if j >= len(straceFields) {
 				args = append(args, GenDefaultArg(syzFields[i].Type, fldDir, ctx))
 			} else if arg, err := parseArgs(syzFields[i].Type, fldDir, straceFields[j], ctx); err == nil {
@@ -342,6 +346,7 @@ func evalFields(syzFields []prog.Field, dir prog.Dir, straceFields []strace_type
 			} else {
 				Failf("Error parsing struct field: %#v", ctx)
 			}
+			ctx.ExplicitDir = false
 			j += 1
 		}
 	}
@@ -639,7 +644,13 @@ func Parse_ConstType(syzType prog.Type, dir prog.Dir, straceType strace_types.Ty
 }
 
 func Parse_ResourceType(syzType *prog.ResourceType, dir prog.Dir, straceType strace_types.Type, ctx *Context) (prog.Arg, error) {
-	if dir == prog.DirOut {
+	// (out) fields and explicitly-marked non-fd (inout) fields are producers;
+	// see trace2syz for the direction/shadowing rationale.
+	explicitInOut := dir == prog.DirInOut && ctx.ExplicitDir && syzType.Desc.Kind[0] != "fd"
+	if dir == prog.DirOut || explicitInOut {
+		// Keep the fallback at the resource default; see trace2syz.  An inout
+		// field is copied into the request before the call, so the traced
+		// post-call handle must not be used as the input value.
 		res := strace_types.ResultArg(syzType, dir, nil, syzType.Default())
 		ctx.Cache.Cache(syzType, straceType, res)
 		return res, nil

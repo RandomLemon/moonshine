@@ -111,12 +111,24 @@ func TestSplitShortProgramIsPassedThrough(t *testing.T) {
 	}
 }
 
-func TestSplitErrorsWhenProducerClosureExceedsLimit(t *testing.T) {
+func TestSplitTruncatesWhenProducerClosureExceedsLimit(t *testing.T) {
 	trace := `1234 openat(AT_FDCWD, "\x66\x69\x6c\x65", O_RDWR) = 3` + "\n" +
 		`1234 write(3, "\x6d\x30", 2) = 2` + "\n"
 	target, p := splitTestProg(t, trace)
-	// A write needs the openat that produces its fd plus itself: 2 calls.
-	if _, err := SplitProg(target, p, 1); err == nil {
-		t.Fatal("expected an error when a call needs more than maxCalls calls")
+	// A write needs the openat that produces its fd plus itself: 2 calls, so
+	// with maxCalls=1 the producer cannot travel with it.  The splitter must
+	// still emit the write with a reset fd rather than fail the conversion.
+	chunks, err := SplitProg(target, p, 1)
+	if err != nil {
+		t.Fatalf("SplitProg: %v", err)
+	}
+	for ci, chunk := range chunks {
+		if len(chunk.Calls) > 1 {
+			t.Fatalf("chunk %d has %d calls, limit is 1", ci, len(chunk.Calls))
+		}
+	}
+	last := chunks[len(chunks)-1]
+	if name := last.Calls[0].Meta.Name; !strings.HasPrefix(name, "write") {
+		t.Fatalf("last chunk kept %q, want the write call", name)
 	}
 }

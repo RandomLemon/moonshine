@@ -11,12 +11,13 @@ import (
 )
 
 const (
-	maxBufferSize = 64 * 1024 * 1024
-	CoverDelim    = ","
-	CoverID       = "Cover:"
-	SYSRESTART    = "ERESTART"
-	SignalPlus    = "+++"
-	SignalMinus   = "---"
+	maxBufferSize  = 64 * 1024 * 1024
+	CoverDelim     = ","
+	CoverID        = "Cover:"
+	SYSRESTART     = "ERESTART"
+	RestartSyscall = "restart_syscall" // signal-interrupted syscall restarted by the kernel
+	SignalPlus     = "+++"
+	SignalMinus    = "---"
 )
 
 func parseIps(line string) []uint64 {
@@ -50,7 +51,8 @@ func parseLoop(scanner *bufio.Scanner) (tree *strace_types.TraceTree) {
 		restart := strings.Contains(line, SYSRESTART)
 		signalPlus := strings.Contains(line, SignalPlus)
 		signalMinus := strings.Contains(line, SignalMinus)
-		shouldSkip := restart || signalPlus || signalMinus
+		restarted := strings.Contains(line, RestartSyscall)
+		shouldSkip := restart || restarted || signalPlus || signalMinus
 		if shouldSkip {
 			continue
 		} else if strings.Contains(line, CoverID) {
